@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ক্রিপ্টো অ্যানালাইজার</title>
+<style>
+ body{font-family:sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:20px}
+ h1{text-align:center}
+ .warn{background:#422006;border:1px solid #f59e0b;padding:10px;border-radius:8px;margin:10px auto;max-width:800px;font-size:14px}
+ .bar{display:flex;gap:10px;justify-content:center;margin:15px;flex-wrap:wrap}
+ select,button{padding:10px;border-radius:8px;border:none;font-size:16px}
+ button{background:#3b82f6;color:#fff;cursor:pointer}
+ .card{background:#1e293b;max-width:800px;margin:15px auto;padding:20px;border-radius:12px;overflow-x:auto}
+ .big{font-size:30px;text-align:center;font-weight:bold;padding:15px;border-radius:12px}
+ .BUY{background:#14532d;color:#4ade80}
+ .SELL{background:#7f1d1d;color:#f87171}
+ .NEUTRAL{background:#334155;color:#cbd5e1}
+ table{width:100%;border-collapse:collapse}
+ td,th{padding:8px;border-bottom:1px solid #334155;text-align:left}
+ .b{color:#4ade80}.s{color:#f87171}.n{color:#cbd5e1}
+</style>
+</head>
+<body>
+<h1>ক্রিপ্টো অ্যানালাইজার</h1>
+<div class="warn">সতর্কতা: এটি আর্থিক পরামর্শ নয়। সিগন্যাল ভুলও হতে পারে। নিজের ঝুঁকিতে ট্রেড করুন।</div>
+<div class="bar">
+ <select id="coin">
+  <option value="BTCUSDT">Bitcoin (BTC)</option>
+  <option value="ETHUSDT">Ethereum (ETH)</option>
+  <option value="BNBUSDT">BNB</option>
+  <option value="SOLUSDT">Solana (SOL)</option>
+  <option value="XRPUSDT">XRP</option>
+  <option value="DOGEUSDT">Dogecoin (DOGE)</option>
+ </select>
+ <select id="tf">
+  <option value="15m">১৫ মিনিট</option>
+  <option value="1h" selected>১ ঘণ্টা</option>
+  <option value="4h">৪ ঘণ্টা</option>
+  <option value="1d">১ দিন</option>
+ </select>
+ <button onclick="enableNotif()">নোটিফিকেশন চালু করুন</button>
+</div>
+<div class="card"><div id="price" style="text-align:center;font-size:20px">লোড হচ্ছে...</div></div>
+<div class="card"><div id="summary" class="big NEUTRAL">...</div></div>
+<div class="card"><table id="tbl"></table></div>
+
+<script>
+let lastSignal=null;
+
+function sma(a,n){return a.map((_,i)=>i<n-1?null:a.slice(i-n+1,i+1).reduce((x,y)=>x+y,0)/n)}
+function ema(a,n){const k=2/(n+1);let r=[a[0]];for(let i=1;i<a.length;i++)r.push(a[i]*k+r[i-1]*(1-k));return r}
+function rsi(c,n=14){let g=0,l=0;for(let i=1;i<=n;i++){const d=c[i]-c[i-1];d>=0?g+=d:l-=d}g/=n;l/=n;
+ for(let i=n+1;i<c.length;i++){const d=c[i]-c[i-1];g=(g*(n-1)+(d>0?d:0))/n;l=(l*(n-1)+(d<0?-d:0))/n}
+ return l===0?100:100-100/(1+g/l)}
+function macd(c){const e12=ema(c,12),e26=ema(c,26);const m=e12.map((v,i)=>v-e26[i]);const s=ema(m,9);
+ return {m:m[m.length-1],s:s[s.length-1]}}
+function boll(c,n=20){const s=c.slice(-n);const mean=s.reduce((a,b)=>a+b,0)/n;
+ const sd=Math.sqrt(s.reduce((a,b)=>a+(b-mean)**2,0)/n);return {up:mean+2*sd,low:mean-2*sd,mid:mean}}
+function stoch(h,l,c,n=14){const hh=Math.max(...h.slice(-n)),ll=Math.min(...l.slice(-n));
+ return (c[c.length-1]-ll)/(hh-ll)*100}
+
+async function analyze(){
+ const sym=document.getElementById('coin').value;
+ const tf=document.getElementById('tf').value;
+ try{
+  const r=await fetch(`https://api.binance.com/api/v3/klines?symbol=${sym}&interval=${tf}&limit=200`);
+  const d=await r.json();
+  const o=d.map(x=>+x[1]),h=d.map(x=>+x[2]),l=d.map(x=>+x[3]),c=d.map(x=>+x[4]),v=d.map(x=>+x[5]);
+  const last=c[c.length-1];
+  const rows=[];
+
+  const R=rsi(c);
+  rows.push(['RSI (১৪)',R.toFixed(1),R<30?'BUY':R>70?'SELL':'NEUTRAL']);
+
+  const M=macd(c);
+  rows.push(['MACD',M.m.toFixed(2),M.m>M.s?'BUY':'SELL']);
+
+  const s20=sma(c,20).pop(),s50=sma(c,50).pop();
+  rows.push(['SMA ২০ বনাম ৫০',s20.toFixed(2)+' / '+s50.toFixed(2),s20>s50?'BUY':'SELL']);
+  rows.push(['দাম বনাম SMA ২০',last.toFixed(2),last>s20?'BUY':'SELL']);
+
+  const B=boll(c);
+  rows.push(['Bollinger Band',last.toFixed(2),last<B.low?'BUY':last>B.up?'SELL':'NEUTRAL']);
+
+  const S=stoch(h,l,c);
+  rows.push(['Stochastic',S.toFixed(1),S<20?'BUY':S>80?'SELL':'NEUTRAL']);
+
+  const vAvg=v.slice(-20).reduce((a,b)=>a+b,0)/20;
+  const vSig=v[v.length-1]>vAvg*1.2?(c[c.length-1]>o[o.length-1]?'BUY':'SELL'):'NEUTRAL';
+  rows.push(['Volume',v[v.length-1].toFixed(0),vSig]);
+
+  let score=0;rows.forEach(x=>{if(x[2]==='BUY')score++;if(x[2]==='SELL')score--});
+  const final=score>=2?'BUY':score<=-2?'SELL':'NEUTRAL';
+
+  document.getElementById('price').textContent=sym+' : $'+last.toFixed(2);
+  const sm=document.getElementById('summary');
+  sm.className='big '+final;
+  sm.textContent=final==='BUY'?'বাই সিগন্যাল':final==='SELL'?'সেল সিগন্যাল':'নিউট্রাল (অপেক্ষা করুন)';
+  document.getElementById('tbl').innerHTML='<tr><th>ইন্ডিকেটর</th><th>মান</th><th>সিগন্যাল</th></tr>'+
+   rows.map(x=>`<tr><td>${x[0]}</td><td>${x[1]}</td><td class="${x[2]==='BUY'?'b':x[2]==='SELL'?'s':'n'}">${x[2]}</td></tr>`).join('');
+
+  if(lastSignal!==null&&lastSignal!==final&&final!=='NEUTRAL'){notify(sym,final,last)}
+  lastSignal=final;
+ }catch(e){document.getElementById('price').textContent='ডাটা আনতে সমস্যা হয়েছে'}
+}
+
+function enableNotif(){
+ if(!('Notification' in window)){alert('এই ব্রাউজারে নোটিফিকেশন নেই');return}
+ Notification.requestPermission().then(p=>alert(p==='granted'?'নোটিফিকেশন চালু হয়েছে':'অনুমতি দেওয়া হয়নি'));
+}
+function notify(sym,sig,price){
+ if(Notification.permission==='granted'){
+  new Notification(sym+': '+(sig==='BUY'?'বাই সিগন্যাল':'সেল সিগন্যাল'),{body:'বর্তমান দাম: $'+price.toFixed(2)});
+ }
+}
+
+document.getElementById('coin').onchange=()=>{lastSignal=null;analyze()};
+document.getElementById('tf').onchange=()=>{lastSignal=null;analyze()};
+analyze();
+setInterval(analyze,30000);
+</script>
+</body>
+</html>
